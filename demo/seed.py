@@ -1,15 +1,17 @@
 """Sets up "last month" at Nirmaya: the HMS database's 30 demo patients + claims with itemised bills, and the
 settlements 6 insurers e-mailed to the billing mailbox (letters, tables, PDFs, several patients per e-mail).
-Run: python demo/seed.py      (also resets the demo: run it before each class; patients staff added are kept)
+Run: python demo/seed.py      (also resets ClaimTrail's memory: run it before each class;
+     patients staff added are kept)
 """
 import random
+import shutil
 import sys
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "legacy_system" / "backend"), str(ROOT / "mail_portal" / "backend"),
+sys.path[:0] = [str(ROOT / "integration" / "backend"), str(ROOT / "mail_portal" / "backend"),
                 str(ROOT / "demo" / "insurers")]
 import db  # noqa: E402  (the HMS database)
 import insurers  # noqa: E402
@@ -67,6 +69,7 @@ def clear_demo_records():
 def main():
     clear_demo_records()
     store.clear()
+    shutil.rmtree(ROOT / "integration" / "claimtrail" / "output", ignore_errors=True)  # ClaimTrail forgets what it processed
     insurers.SENT.unlink(missing_ok=True)
     results = ["FAIR_CUT"] * 5 + ["UNFAIR_CUT"] * 5 + ["PAID_FULL"] * 20
     random.shuffle(results)

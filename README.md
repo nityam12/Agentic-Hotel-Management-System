@@ -1,73 +1,98 @@
-# Nirmaya HMS: Insurance Settlements by Hand
+# ClaimTrail: AI Claim Reconciliation for a Hospital
 *An FDE training project · Nirmaya Multispeciality Hospital (a fictional hospital with a real problem)*
 
 **Slides:** [hospital-insurance.netlify.app](https://hospital-insurance.netlify.app/#1)
 
-This repository is a small hospital's IT setup **as it works today**: an old billing system (the HMS), the hospital's
-e-mail, and the insurers who settle its claims. Run it, use it like the billing staff do, and find out why insurance
-settlements cost the hospital days of work and lakhs of rupees every month.
+Insurers e-mail the hospital to say how much they paid for each patient, and why they paid less. Every insurer writes
+those e-mails differently, so a clerk used to **read every letter and retype it** into the hospital's billing system
+(HMS). ClaimTrail adds **one new tab** to that same HMS: it reads the e-mails with AI, matches them to the right
+claims, decides which cuts are fair and which are worth an appeal, and fills in the register after a staff check.
 
-New to the project? Read **[docs/PROBLEM.md](docs/PROBLEM.md)** first: what an FDE is, and the problem in detail.
-Then **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** explains every component.
+| | Before (by hand) | After (ClaimTrail) |
+|---|---|---|
+| Time for a month of settlements | about 3 days of typing | about 2 minutes |
+| Claims checked | ~40 of 300 | all of them |
+| Correct on the 30 sample claims | depends on the clerk | **30 / 30** |
+| Unfair cuts found | whatever someone noticed | **5 of 5, ₹1,99,800**, each with a drafted appeal letter |
 
-## The problem in one picture
+New to the project? Read **[docs/SOLUTION.md](docs/SOLUTION.md)** first: what an FDE is, the problem, and the solution
+in simple words. Then **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** explains every component.
+
+## How it works
 ```mermaid
 flowchart LR
-    H["🏥 Hospital HMS"] -- "1 · claim + itemised bill" --> I["🏢 6 insurers"]
-    I -- "2 · settlement e-mails<br/>6 different formats" --> M["📧 Hospital mailbox"]
-    M -- "3 · read every PDF" --> C["😓 Billing clerk"]
-    C -- "4 · retype by hand" --> H
+    M["📧 Insurer e-mails<br/>PDFs, tables, letters"] --> F["1 · FETCH<br/>new e-mails only<br/>(code)"]
+    F --> R["2 · READ<br/>AI turns each e-mail<br/>into clean rows"]
+    R --> X["3 · MATCH<br/>find the claim<br/>(code)"]
+    X --> D["4 · DECIDE<br/>fair or unfair cut<br/>(code)"]
+    D --> S["👩‍💼 Staff check"]
+    S --> P["5 · POST<br/>into the HMS"]
 ```
-Insurers often pay **less than billed** and e-mail the reason. Every insurer writes those e-mails its own way: PDF
-letters, tables, several patients in one e-mail, often with no claim number and a misspelt name. A clerk reads each one
-and retypes it into the HMS.
+**AI reads, code decides.** The AI only turns messy e-mails into the same clean shape, one row per patient. Every rupee
+decision (which claim, how much was cut, fair or unfair) is a plain rule you can read in `rules.py`.
 
-| Problem | Effect |
+## Built on top of the legacy HMS
+The hospital's HMS is not replaced. Its code is the same as in the legacy system (the `main` branch, or the
+*Legacy System* zip); the solution adds a few marked lines:
+
+| File | What changed |
 |---|---|
-| Slow | about **3 days of typing** every month |
-| Error-prone | misspelt names lead to wrong matches; amounts get mistyped |
-| Incomplete | only about **40 of 300** claims a month get checked |
-| Money lost | **unfair cuts** (cuts the policy doesn't allow) are only challenged if someone notices them |
+| `integration/backend/app.py` | 2 lines: plug in the new tab's API |
+| `integration/frontend/hms.js` | 1 menu link: *Claim Reconciliation* |
+| `integration/frontend/claims.html`, `claim.html`, `style.css` | a hint, a result box on the claim page, result colours |
+| **New:** `integration/backend/reconcile.py`, `frontend/reconcile.html` + `.js` | the new tab |
+| **New:** `integration/claimtrail/` | the AI components |
 
-> **Example: Anjali Sharma (claim HSP-1011, insurer Arogya).** Billed ₹3,11,600, paid ₹2,33,200: cut ₹78,400 for
-> *"Investigation charges disallowed"*. The e-mail spells her *"aanjali sharma"* and has no claim number.
-> Her policy covers tests, so the cut is **unfair**, but only if someone finds the letter, matches it and checks it.
-
-## The systems
-| Portal | Address | What it is |
-|---|---|---|
-| **Nirmaya HMS** | http://127.0.0.1:8061 | The hospital's billing system: patients with itemised bills, the Claims Register, claim pages |
-| **Nirmaya Mail** | http://127.0.0.1:8025 | The hospital's e-mail. Insurers send settlements to `billing@nirmaya-hospital.example` |
-| **Insurer Desk** | http://127.0.0.1:8070 | A demo tool that plays the 6 insurers. Log in, review a claim's bill, send a settlement e-mail |
-
-Insurer Desk logins (password `demo` for all): `suraksha` · `arogya` · `jeevan` · `kavach` · `swasthya` · `sanjeevani`.
+See it yourself in the git repository: `git diff main fde-solution --stat -M`
 
 ## Run it
-You need Python 3.11+. No API keys (`.env.example` is only a placeholder here).
+You need Python 3.11+ and a free [Gemini API key](https://aistudio.google.com/apikey).
 ```bash
 python -m venv .venv
 .venv\Scripts\activate            # Windows   (macOS / Linux: source .venv/bin/activate)
 pip install -r requirements.txt
-python demo/seed.py               # reset the demo: 30 patients with claims, 21 insurer e-mails in the mailbox
-python start_legacy.py            # start the three systems (Ctrl+C stops them)
+```
+Copy `.env.example` to `.env` and put your key in it (`.env` is private: never commit or share it):
+```bash
+copy .env.example .env            # Windows   (macOS / Linux: cp .env.example .env)
+```
+```
+GEMINI_API_KEY=your-key-here
+OPENAI_API_KEY=                   # optional backup
+```
+Then:
+```bash
+python demo/seed.py              # reset the demo: 30 patients with claims, 21 insurer e-mails in the mailbox
+python start_integration.py      # start the three systems (Ctrl+C stops them)
 ```
 
-## Try it: be the billing clerk
-1. **One claim by hand.** Nirmaya Mail → open an Arogya e-mail and its PDF → find the patient in the HMS (the name is
-   misspelt and there is no claim number) → open the claim → type the amount paid, *work out* the deduction, type the
-   reason, and decide yourself whether the cut is fair. Now imagine 300 of them a month.
-2. **A brand-new claim.** HMS → *Patients* → *Register New Patient* (pick an insurer, fill in the itemised bill) →
-   Insurer Desk: log in as that insurer, *Review bill*, pick a reason, send → the e-mail arrives in Nirmaya Mail.
+| Portal | Address | What it is |
+|---|---|---|
+| **Nirmaya HMS** | http://127.0.0.1:8061 | The hospital's billing system, with the new *Claim Reconciliation* tab |
+| **Nirmaya Mail** | http://127.0.0.1:8025 | The hospital's e-mail, where insurers send settlements |
+| **Insurer Desk** | http://127.0.0.1:8070 | A demo tool that plays the 6 insurers (log in as `arogya`, `kavach`, ... password `demo`) |
+
+## Try it
+1. **The whole month:** HMS → *Claim Reconciliation* → **Import from billing mailbox** → check the results →
+   **Post to Claims Register**. The claims show **AUTO-RECONCILED**; each unfair one has an appeal letter on its page.
+2. **A brand-new claim:** HMS → *Patients* → *Register New Patient* (pick an insurer, fill in the bill) → Insurer Desk:
+   log in as that insurer, *Review bill*, pick a reason, send → **Import** again: only the new e-mail is read.
+3. **One letter, step by step:** open [`notebooks/pdf_to_structured_data.ipynb`](notebooks/pdf_to_structured_data.ipynb):
+   a PDF letter → text → a Pydantic model → an AI agent fills it in.
+
+Run the AI without the web page: `python integration/claimtrail/pipeline.py` (the three systems must be running).
 
 ## Folders
 ```
-legacy_system/        Nirmaya HMS: the hospital's billing system
-  backend/            app.py (pages, API, CSV exports) · db.py (SQLite database)
-  frontend/           the HMS pages: patients, claims register, claim page
-mail_portal/          Nirmaya Mail: SMTP server, mailbox API, webmail
+integration/          the HMS (same code as main's legacy_system/) + the new tab
+  backend/            app.py, db.py (unchanged HMS) · reconcile.py (NEW: the tab's API)
+  frontend/           the HMS pages · reconcile.html + reconcile.js (NEW: the tab)
+  claimtrail/         NEW, the AI components: connectors · llm · ai · rules · pipeline
+mail_portal/          Nirmaya Mail: SMTP server, mailbox API, webmail (unchanged)
 demo/                 demo only: Insurer Desk, the 6 insurers' letter formats, seed.py (reset)
-docs/                 PROBLEM · ARCHITECTURE · GLOSSARY
+notebooks/            pdf_to_structured_data.ipynb: the AI idea on one letter
+docs/                 SOLUTION · ARCHITECTURE · GLOSSARY
 database/             hms.db, created on first run (not in git)
 ```
-New words? See [docs/GLOSSARY.md](docs/GLOSSARY.md). The FDE's solution to this problem is the
-*Final Client Integration* (the `fde-solution` branch).
+New words? See [docs/GLOSSARY.md](docs/GLOSSARY.md). The hospital before ClaimTrail is the legacy system
+(the `main` branch, or the *Legacy System* zip).
